@@ -628,31 +628,74 @@
         await ajouterOuMaj(ligne);
     }
 
+    function memeProduit(a, b) {
+        const codeA = normaliser(a.codeArticle || a.codeBarre || '');
+        const codeB = normaliser(b.codeArticle || b.codeBarre || '');
+        if (!codeA || !codeB || codeA !== codeB) return false;
+        return true;
+    }
+
+    /** Clé canonique de date DLV pour comparaison fiable (évite 15/01/2027 vs 2027-01-15) */
+    function dlvKey(val) {
+        if (val == null || val === '') return '';
+        const s = String(val).trim();
+        if (!s) return '';
+        // JJ/MM/AAAA ou JJ-MM-AAAA
+        let m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+        if (m) {
+            const d = +m[1], mo = +m[2], y = +m[3];
+            return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+        }
+        // AAAA-MM-JJ (input type=date / ISO)
+        m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) return m[1] + '-' + m[2] + '-' + m[3];
+        // timestamp parseDlvTs
+        const ts = parseDlvTs(s);
+        if (ts) {
+            const dt = new Date(ts);
+            return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+        }
+        return s.toLowerCase();
+    }
+
+    function memeDlv(a, b) {
+        return dlvKey(a.dlv) === dlvKey(b.dlv);
+    }
+
+    function memeProduitEtDlv(a, b) {
+        return memeProduit(a, b) && memeDlv(a, b);
+    }
+
     async function ajouterOuMaj(ligne) {
-        const idxSession = sessionLignes.findIndex(l =>
-            (l.codeArticle && ligne.codeArticle && normaliser(l.codeArticle) === normaliser(ligne.codeArticle)) ||
-            (l.codeBarre && ligne.codeBarre && normaliser(l.codeBarre) === normaliser(ligne.codeBarre))
-        );
         const remoteList = (remoteSheets && remoteSheets[selectedCat]) || [];
-        const idxRemote = remoteList.findIndex(l =>
-            (l.codeArticle && ligne.codeArticle && normaliser(l.codeArticle) === normaliser(ligne.codeArticle)) ||
-            (l.codeArticle && ligne.codeBarre && normaliser(l.codeArticle) === normaliser(ligne.codeBarre))
-        );
+
+        // 1) Même produit + même DLV → alerte mise à jour uniquement dans ce cas
+        const idxSession = sessionLignes.findIndex(l => memeProduitEtDlv(l, ligne));
+        const idxRemote = remoteList.findIndex(l => memeProduitEtDlv(l, ligne));
 
         if (idxSession >= 0 || idxRemote >= 0) {
             const ok = await showAlert(
                 'Produit déjà présent',
-                'Ce produit existe déjà. Voulez-vous le mettre à jour avec les nouvelles valeurs ?'
+                'Ce produit existe déjà avec la même date DLV.\nVoulez-vous le mettre à jour avec les nouvelles valeurs ?'
             );
             if (!ok) return;
             if (idxSession >= 0) sessionLignes[idxSession] = ligne;
             else sessionLignes.push(ligne);
-        } else {
-            sessionLignes.push(ligne);
+            showStatus('Ligne mise à jour (même DLV)');
+            renderSessionTable();
+            resetForm();
+            return;
         }
+
+        // 2) Même produit + autre DLV → nouvelle ligne SANS notification
+        // 3) Nouveau produit → nouvelle ligne SANS notification de doublon
+        sessionLignes.push(ligne);
         renderSessionTable();
         resetForm();
-        showStatus('Ligne ajoutée');
+        // statut discret uniquement (pas de popup)
+        const autreDate = remoteList.some(l => memeProduit(l, ligne))
+            || sessionLignes.filter(l => memeProduit(l, ligne)).length > 1;
+        showStatus(autreDate ? 'Nouvelle ligne (autre date DLV)' : 'Ligne ajoutée');
     }
 
     addBtn.addEventListener('click', ajouterDepuisBase);
@@ -699,10 +742,8 @@
             const sheetRows = (remoteSheets[selectedCat] || []).slice();
             const nouvelles = [];
             for (const ligne of sessionLignes) {
-                const idx = sheetRows.findIndex(r =>
-                    (r.codeArticle && ligne.codeArticle && normaliser(r.codeArticle) === normaliser(ligne.codeArticle)) ||
-                    (r.codeArticle && ligne.codeBarre && normaliser(r.codeArticle) === normaliser(ligne.codeBarre))
-                );
+                // Mise à jour uniquement si même code article ET même date DLV
+                const idx = sheetRows.findIndex(r => memeProduitEtDlv(r, ligne));
                 const rowData = {
                     codeArticle: ligne.codeArticle || ligne.codeBarre || '',
                     designation: ligne.designation,
@@ -717,6 +758,7 @@
                     }
                     sheetRows[idx] = rowData;
                 } else {
+                    // Nouveau produit OU même produit avec une autre date DLV → nouvelle ligne
                     nouvelles.push(rowData);
                 }
             }
