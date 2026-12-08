@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+<title>BOTAKI - Voir Prix</title>
+<style>
+  :root {
+    --navy-deep: #0b1c3f; --gold: #f4b400; --gold-light: #ffd666;
+    --ink: #e8eef8; --ink-muted: #9aabbc; --card: rgba(15, 28, 58, 0.92);
+  }
+  * { box-sizing: border-box; font-family: system-ui, 'Segoe UI', sans-serif; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--ink);
+    background: radial-gradient(1200px 600px at 10% -10%, #1a2f5c 0%, var(--navy-deep) 55%);
+    padding: 16px;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 1.35rem; color: var(--gold-light); margin: 0 0 0.25rem; }
+  .sub { color: var(--ink-muted); font-size: 0.85rem; margin-bottom: 1rem; }
+  .card {
+    background: var(--card); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 16px; padding: 1rem; margin-bottom: 1rem;
+  }
+  .choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+  .choice-btn {
+    padding: 0.85rem; border-radius: 12px; border: 2px solid rgba(255,255,255,0.15);
+    background: transparent; color: var(--ink); font-weight: 600; cursor: pointer;
+  }
+  .choice-btn.selected, .choice-btn:hover {
+    border-color: var(--gold); background: rgba(244,180,0,0.12); color: var(--gold-light);
+  }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+  .btn {
+    border: none; border-radius: 12px; padding: 0.65rem 1rem; font-weight: 700; cursor: pointer;
+  }
+  .btn-gold { background: var(--gold); color: var(--navy-deep); }
+  .btn-out { background: transparent; border: 1px solid rgba(255,255,255,0.25); color: var(--ink); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  th, td { padding: 0.5rem 0.45rem; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.08); }
+  th { color: var(--gold-light); font-size: 0.75rem; }
+  .msg { text-align: center; color: var(--ink-muted); padding: 1.5rem 0.5rem; }
+  .err { color: #fca5a5; }
+  a.back { color: var(--gold-light); text-decoration: none; font-size: 0.85rem; }
+  .count { font-size: 0.8rem; color: var(--ink-muted); margin-bottom: 0.5rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p><a class="back" href="index.html">← Accueil</a></p>
+  <h1>Fichier Prix</h1>
+  <p class="sub">Visualiser <code>prix.xlsx</code> (KIBO4 ou KIBO2)</p>
+
+  <div class="card">
+    <div class="choice-grid">
+      <button type="button" class="choice-btn" data-folder="KIBO4">KIBO4</button>
+      <button type="button" class="choice-btn" data-folder="KIBO2">KIBO2</button>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn btn-gold" id="btnLoad" disabled>📂 Afficher</button>
+      <button type="button" class="btn btn-out" id="btnDl" disabled>⬇️ Télécharger</button>
+      <a class="btn btn-out" href="Prix.html" style="text-decoration:none;display:inline-flex;align-items:center;">＋ Scanner</a>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="count" id="count">Choisissez un dossier</div>
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr><th>Code Article</th><th>Désignation</th></tr>
+        </thead>
+        <tbody id="tbody">
+          <tr><td colspan="2" class="msg">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const API = '/api/prix';
+  let folder = null;
+  let rows = [];
+
+  const btnLoad = document.getElementById('btnLoad');
+  const btnDl = document.getElementById('btnDl');
+  const tbody = document.getElementById('tbody');
+  const count = document.getElementById('count');
+
+  document.querySelectorAll('[data-folder]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-folder]').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      folder = btn.dataset.folder;
+      btnLoad.disabled = false;
+      btnDl.disabled = true;
+      rows = [];
+      count.textContent = folder + ' — cliquez Afficher';
+      tbody.innerHTML = '<tr><td colspan="2" class="msg">—</td></tr>';
+    });
+  });
+
+  function esc(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    })[c]);
+  }
+
+  function render() {
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="2" class="msg">Aucune ligne dans ' + esc(folder) + '/prix.xlsx</td></tr>';
+      count.textContent = folder + '/prix.xlsx — 0 article';
+      return;
+    }
+    count.textContent = folder + '/prix.xlsx — ' + rows.length + ' article(s)';
+    tbody.innerHTML = rows.map(r =>
+      '<tr><td>' + esc(r.codeArticle) + '</td><td>' + esc(r.designation) + '</td></tr>'
+    ).join('');
+  }
+
+  btnLoad.addEventListener('click', async () => {
+    if (!folder) return;
+    btnLoad.disabled = true;
+    count.textContent = 'Chargement…';
+    try {
+      const resp = await fetch(API + '?folder=' + encodeURIComponent(folder), { cache: 'no-store' });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) throw new Error(data.error || 'Erreur');
+      rows = data.rows || [];
+      btnDl.disabled = rows.length === 0 && data.empty;
+      // allow download even if empty file might not exist - enable if we got success
+      btnDl.disabled = false;
+      render();
+    } catch (e) {
+      tbody.innerHTML = '<tr><td colspan="2" class="msg err">' + esc(e.message || e) + '</td></tr>';
+      count.textContent = 'Erreur';
+      btnDl.disabled = true;
+    } finally {
+      btnLoad.disabled = false;
+    }
+  });
+
+  btnDl.addEventListener('click', async () => {
+    if (!folder) return;
+    try {
+      // Re-fetch to build client-side xlsx via SheetJS if available, else open raw github not possible easily
+      // Use CSV download as fallback without extra lib
+      if (!rows.length) {
+        alert('Aucune donnée à télécharger. Affichez d\'abord le fichier.');
+        return;
+      }
+      const lines = ['Code Article;Désignation'];
+      rows.forEach(r => {
+        const c = String(r.codeArticle || '').replace(/;/g, ',');
+        const d = String(r.designation || '').replace(/;/g, ',');
+        lines.push(c + ';' + d);
+      });
+      const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = folder + '-prix.csv';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (e) {
+      alert('Téléchargement impossible : ' + (e.message || e));
+    }
+  });
+})();
+</script>
+</body>
+</html>
