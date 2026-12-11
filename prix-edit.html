@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+<title>BOTAKI - Excel Prix</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/handsontable@14.5.0/dist/handsontable.full.min.css">
+<script src="https://cdn.jsdelivr.net/npm/handsontable@14.5.0/dist/handsontable.full.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+<style>
+:root {
+  --navy-deep: #131c42; --navy: #1e2f6b; --gold: #f4b400; --gold-light: #ffd54f;
+  --ink: #f5f6fb; --ink-muted: #a9b3d6;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  background: linear-gradient(180deg, var(--navy-deep) 0%, var(--navy) 100%);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  color: var(--ink);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0.5rem 0.75rem;
+}
+body.fullscreen-mode { padding: 0; background: #fff; }
+body.fullscreen-mode .top-bar,
+body.fullscreen-mode .info {
+  background: var(--navy-deep);
+  border-radius: 0;
+  max-width: none;
+  margin: 0;
+}
+body.fullscreen-mode .grid-wrap {
+  border-radius: 0;
+  max-width: none;
+  flex: 1;
+}
+.top-bar {
+  display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center;
+  margin-bottom: 0.45rem;
+}
+.top-bar h1 {
+  font-size: 1.1rem; color: var(--gold-light); margin-right: auto;
+}
+.folder-btn, .action-btn {
+  padding: 0.45rem 0.85rem; border-radius: 10px;
+  border: 1.5px solid rgba(244,180,0,0.35);
+  background: rgba(255,255,255,0.06); color: var(--ink);
+  font-weight: 600; font-size: 0.82rem; cursor: pointer;
+}
+.folder-btn.selected, .folder-btn:hover {
+  border-color: var(--gold); background: rgba(244,180,0,0.15); color: var(--gold-light);
+}
+.action-btn.save { background: #10b981; border-color: #10b981; color: #fff; }
+.action-btn.save:disabled { opacity: 0.45; cursor: not-allowed; }
+.action-btn.download { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+.action-btn.fullscreen { color: var(--gold-light); }
+.info {
+  font-size: 0.78rem; color: var(--ink-muted); margin-bottom: 0.4rem;
+}
+.grid-wrap {
+  flex: 1; min-height: 0; background: #fff; border-radius: 12px;
+  overflow: hidden; display: flex; flex-direction: column;
+}
+#hot { flex: 1; min-height: 200px; }
+.back {
+  color: var(--gold-light); text-decoration: none; font-size: 0.8rem; margin-right: 0.5rem;
+}
+.status {
+  position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+  background: rgba(15,23,42,0.92); color: #fff; padding: 0.45rem 1rem;
+  border-radius: 20px; font-size: 0.8rem; opacity: 0; pointer-events: none;
+  transition: opacity 0.2s; z-index: 50;
+}
+.status.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="top-bar">
+  <a class="back" href="index.html">← Accueil</a>
+  <h1>Excel Prix</h1>
+  <button type="button" class="folder-btn" data-folder="KIBO4">KIBO4</button>
+  <button type="button" class="folder-btn" data-folder="KIBO2">KIBO2</button>
+  <input type="search" id="searchInput" placeholder="Rechercher code ou désignation…" style="flex:1;min-width:140px;max-width:260px;padding:0.45rem 0.7rem;border-radius:10px;border:1.5px solid rgba(244,180,0,0.35);background:rgba(255,255,255,0.08);color:var(--ink);font-size:0.82rem;">
+  <button type="button" class="action-btn download" id="downloadBtn" disabled>⬇️ Télécharger</button>
+  <button type="button" class="action-btn fullscreen" id="fullscreenBtn">⛶ Plein écran</button>
+  <button type="button" class="action-btn save" id="saveBtn" disabled>💾 Enregistrer</button>
+</div>
+<p class="info" id="info">Choisissez KIBO4 ou KIBO2 pour ouvrir prix.xlsx</p>
+<div class="grid-wrap">
+  <div id="hot"></div>
+</div>
+<div class="status" id="status"></div>
+
+<script>
+(function () {
+  const API = '/api/prix';
+  const COLS = ['Code Article', 'Désignation'];
+  let folder = null;
+  let hot = null;
+  let dirty = false;
+  let loading = false;
+  let fullData = [['', '']];
+
+  const info = document.getElementById('info');
+  const saveBtn = document.getElementById('saveBtn');
+  const downloadBtn = document.getElementById('downloadBtn');
+  const fullscreenBtn = document.getElementById('fullscreenBtn');
+  const statusEl = document.getElementById('status');
+
+  function showStatus(msg) {
+    statusEl.textContent = msg;
+    statusEl.classList.add('show');
+    setTimeout(() => statusEl.classList.remove('show'), 2200);
+  }
+
+  function gridHeight() {
+    const top = document.querySelector('.top-bar').offsetHeight;
+    const inf = info.offsetHeight;
+    const pad = document.body.classList.contains('fullscreen-mode') ? 8 : 24;
+    return Math.max(220, window.innerHeight - top - inf - pad);
+  }
+
+  function markDirty() {
+    if (loading) return;
+    dirty = true;
+    saveBtn.disabled = false;
+  }
+
+  function rowsToData(rows) {
+    if (!rows || !rows.length) return [['', '']];
+    return rows.map(r => [r.codeArticle || '', r.designation || '']);
+  }
+
+  function dataToRows(data) {
+    const out = [];
+    (data || []).forEach(row => {
+      const code = String(row[0] != null ? row[0] : '').trim();
+      const des = String(row[1] != null ? row[1] : '').trim();
+      if (!code && !des) return;
+      out.push({ codeArticle: code, designation: des });
+    });
+    return out;
+  }
+
+  function applySearchFilter() {
+    const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+    const nq = q.replace(/[\s.\-]/g, '');
+    let data;
+    if (!q) {
+      data = fullData.length ? fullData.map(r => r.slice()) : [['', '']];
+    } else {
+      data = fullData.filter(r => {
+        const code = String(r[0] != null ? r[0] : '').toLowerCase();
+        const des = String(r[1] != null ? r[1] : '').toLowerCase();
+        const codeNorm = code.replace(/[\s.\-]/g, '');
+        return code.includes(q) || des.includes(q) || (nq && codeNorm.includes(nq));
+      });
+      if (!data.length) data = [['', '']];
+    }
+    if (hot) {
+      loading = true;
+      hot.loadData(data);
+      loading = false;
+    }
+  }
+
+  function initHot(data) {
+    fullData = (data && data.length) ? data.map(r => [r[0], r[1]]) : [['', '']];
+    const el = document.getElementById('hot');
+    if (hot) {
+      hot.destroy();
+      hot = null;
+    }
+    hot = new Handsontable(el, {
+      data: fullData.map(r => r.slice()),
+      colHeaders: COLS,
+      columns: [
+        { type: 'text' },
+        { type: 'text' }
+      ],
+      rowHeaders: true,
+      width: '100%',
+      height: gridHeight(),
+      stretchH: 'all',
+      manualColumnResize: true,
+      manualRowResize: true,
+      contextMenu: true,
+      allowInsertRow: true,
+      allowInsertColumn: false,
+      allowRemoveColumn: false,
+      minSpareRows: 1,
+      licenseKey: 'non-commercial-and-evaluation',
+      afterChange: function (changes, source) {
+        if (source === 'loadData' || !changes) return;
+        markDirty();
+        const q = (document.getElementById('searchInput').value || '').trim();
+        if (!q) fullData = hot.getData().map(r => [r[0], r[1]]);
+      },
+      afterCreateRow: function () {
+        markDirty();
+        const q = (document.getElementById('searchInput').value || '').trim();
+        if (!q) fullData = hot.getData().map(r => [r[0], r[1]]);
+      },
+      afterRemoveRow: function () {
+        markDirty();
+        const q = (document.getElementById('searchInput').value || '').trim();
+        if (!q) fullData = hot.getData().map(r => [r[0], r[1]]);
+      }
+    });
+  }
+
+  document.getElementById('searchInput').addEventListener('input', () => {
+    applySearchFilter();
+  });
+
+  async function loadFolder() {
+    if (!folder) return;
+    loading = true;
+    info.textContent = 'Chargement de ' + folder + '/prix.xlsx…';
+    saveBtn.disabled = true;
+    downloadBtn.disabled = true;
+    try {
+      const resp = await fetch(API + '?folder=' + encodeURIComponent(folder), { cache: 'no-store' });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) throw new Error(data.error || 'Erreur chargement');
+      const table = rowsToData(data.rows || []);
+      initHot(table);
+      dirty = false;
+      saveBtn.disabled = true;
+      downloadBtn.disabled = false;
+      const n = (data.rows || []).length;
+      info.textContent = folder + '/prix.xlsx — ' + n + ' ligne(s)' + (data.empty ? ' (fichier vide ou nouveau)' : '');
+      showStatus('Chargé');
+    } catch (e) {
+      info.textContent = 'Erreur : ' + (e.message || e);
+      initHot([['', '']]);
+      showStatus('Erreur chargement');
+    } finally {
+      loading = false;
+    }
+  }
+
+  document.querySelectorAll('[data-folder]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (dirty && !confirm('Modifications non enregistrées. Continuer ?')) return;
+      document.querySelectorAll('[data-folder]').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      folder = btn.dataset.folder;
+      await loadFolder();
+    });
+  });
+
+  saveBtn.addEventListener('click', async () => {
+    if (!folder || !hot) return;
+    // quitter le filtre pour sauvegarder tout le fichier
+    const searchInput = document.getElementById('searchInput');
+    if (searchInput.value) {
+      searchInput.value = '';
+      // synchroniser fullData si on n'était pas en filtre... récupérer depuis fullData
+    }
+    const q = '';
+    // Si des edits sous filtre: recharger fullData depuis hot si pas de filtre
+    if (!(document.getElementById('searchInput').value || '').trim()) {
+      fullData = hot.getData().map(r => [r[0], r[1]]);
+    }
+    const rows = dataToRows(fullData);
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Enregistrement…';
+    try {
+      const resp = await fetch(API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder, rows })
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) throw new Error(data.error || 'Erreur serveur');
+      dirty = false;
+      info.textContent = folder + '/prix.xlsx — ' + (data.count || rows.length) + ' ligne(s) enregistrée(s)';
+      showStatus('✅ Enregistré');
+      // clear undo after save like DLV behavior optional
+      if (hot.undoRedo) hot.undoRedo.clear();
+    } catch (e) {
+      alert('Échec enregistrement : ' + (e.message || e));
+      saveBtn.disabled = false;
+    } finally {
+      saveBtn.textContent = '💾 Enregistrer';
+      if (dirty) saveBtn.disabled = false;
+    }
+  });
+
+  downloadBtn.addEventListener('click', () => {
+    if (!hot) return;
+    if (!(document.getElementById('searchInput').value || '').trim()) {
+      fullData = hot.getData().map(r => [r[0], r[1]]);
+    }
+    const data = fullData.filter(r => String(r[0] || '').trim() || String(r[1] || '').trim());
+    const aoa = [COLS].concat(data.map(r => [r[0], r[1]]));
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Prix');
+    XLSX.writeFile(wb, (folder || 'prix') + '-prix.xlsx');
+  });
+
+  fullscreenBtn.addEventListener('click', async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+        document.body.classList.add('fullscreen-mode');
+        fullscreenBtn.textContent = '⛶ Quitter';
+      } else {
+        await document.exitFullscreen();
+        document.body.classList.remove('fullscreen-mode');
+        fullscreenBtn.textContent = '⛶ Plein écran';
+      }
+    } catch (_) {
+      document.body.classList.toggle('fullscreen-mode');
+    }
+    if (hot) {
+      hot.updateSettings({ height: gridHeight() });
+      hot.render();
+    }
+  });
+
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement) {
+      document.body.classList.remove('fullscreen-mode');
+      fullscreenBtn.textContent = '⛶ Plein écran';
+    }
+    if (hot) {
+      hot.updateSettings({ height: gridHeight() });
+      hot.render();
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    if (hot) {
+      hot.updateSettings({ height: gridHeight() });
+      hot.render();
+    }
+  });
+
+  window.addEventListener('beforeunload', (e) => {
+    if (dirty) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+
+  initHot([['', '']]);
+})();
+</script>
+</body>
+</html>
