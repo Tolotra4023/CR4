@@ -137,6 +137,37 @@
         .row-2 { display: flex; gap: 0.7rem; }
         .row-2 .field-group { flex: 1; }
 
+        .search-results {
+            margin-top: 0.5rem;
+            max-height: 220px;
+            overflow-y: auto;
+            border-radius: 12px;
+            border: 1px solid rgba(255,255,255,0.12);
+            background: rgba(0,0,0,0.2);
+            display: none;
+        }
+        .search-results.show { display: block; }
+        .search-item {
+            padding: 0.55rem 0.7rem;
+            border-bottom: 1px solid rgba(255,255,255,0.08);
+            cursor: pointer;
+            font-size: 0.82rem;
+            line-height: 1.35;
+        }
+        .search-item:last-child { border-bottom: none; }
+        .search-item:hover, .search-item:active {
+            background: rgba(244,180,0,0.15);
+        }
+        .search-item .code {
+            color: var(--gold-light);
+            font-weight: 700;
+            font-size: 0.78rem;
+        }
+        .search-item .des { color: var(--ink); }
+        .search-item .bar {
+            color: var(--ink-muted);
+            font-size: 0.7rem;
+        }
         .designation-box {
             background: rgba(255,255,255,0.06);
             border-radius: 10px;
@@ -271,6 +302,7 @@
                 <div class="info-scan">💡 Code-barres, code article ou désignation · double-clic = scanner</div>
             </div>
             <div class="designation-box" id="designationBox">Désignation…</div>
+            <div class="search-results" id="searchResults"></div>
             <div class="btn-row">
                 <button class="btn btn-add" id="addBtn" disabled>➕ Ajouter</button>
                 <button class="btn btn-nonbase" id="nonBaseBtn">⚠️ Hors base</button>
@@ -453,6 +485,51 @@
         return list.length ? list[0] : null;
     }
 
+    const searchResults = document.getElementById('searchResults');
+    let resultatsCourants = [];
+
+    function cacherResultats() {
+        searchResults.classList.remove('show');
+        searchResults.innerHTML = '';
+        resultatsCourants = [];
+    }
+
+    function selectionnerProduit(p) {
+        if (!p) return;
+        dernierProduit = p;
+        codeInput.value = p.codeArticle || p.codeBarre || '';
+        designationBox.textContent = p.designation || '—';
+        codeInput.classList.add('valid');
+        codeInput.classList.remove('invalid');
+        addBtn.disabled = false;
+        cacherResultats();
+        showStatus('Produit sélectionné');
+    }
+
+    function afficherResultats(list) {
+        resultatsCourants = list || [];
+        if (!resultatsCourants.length) {
+            cacherResultats();
+            return;
+        }
+        searchResults.innerHTML = resultatsCourants.map((p, i) => {
+            const code = escapeHtml(p.codeArticle || '—');
+            const bar = p.codeBarre ? '<div class="bar">Code-barres : ' + escapeHtml(p.codeBarre) + '</div>' : '';
+            const des = escapeHtml(p.designation || '—');
+            return '<div class="search-item" data-idx="' + i + '">' +
+                '<div class="code">' + code + '</div>' +
+                '<div class="des">' + des + '</div>' + bar +
+                '</div>';
+        }).join('');
+        searchResults.classList.add('show');
+        searchResults.querySelectorAll('.search-item').forEach(el => {
+            el.addEventListener('click', () => {
+                const idx = parseInt(el.dataset.idx, 10);
+                selectionnerProduit(resultatsCourants[idx]);
+            });
+        });
+    }
+
     function majDesignation() {
         const code = codeInput.value.trim();
         if (!code) {
@@ -460,33 +537,45 @@
             codeInput.classList.remove('valid', 'invalid');
             addBtn.disabled = true;
             dernierProduit = null;
+            cacherResultats();
             return;
         }
         const list = trouverTous(code);
         if (list.length === 1) {
+            // Un seul match (souvent code exact) : sélection auto + pas de liste longue
             const p = list[0];
+            dernierProduit = p;
             designationBox.textContent = p.designation || '—';
             codeInput.classList.add('valid');
             codeInput.classList.remove('invalid');
             addBtn.disabled = false;
-            dernierProduit = p;
+            // afficher quand même la ligne pour confirmation
+            afficherResultats(list);
         } else if (list.length > 1) {
-            const p = list[0];
-            designationBox.textContent = p.designation + '  ·  ' + list.length + ' résultats (1er sélectionné)';
-            codeInput.classList.add('valid');
+            designationBox.textContent = list.length + ' résultats — cliquez pour choisir';
             codeInput.classList.remove('invalid');
-            addBtn.disabled = false;
-            dernierProduit = p;
+            codeInput.classList.remove('valid');
+            addBtn.disabled = true;
+            dernierProduit = null;
+            afficherResultats(list);
         } else {
             designationBox.textContent = '⚠️ Produit non trouvé (code-barres, code article ou désignation)';
             codeInput.classList.add('invalid');
             codeInput.classList.remove('valid');
             addBtn.disabled = true;
             dernierProduit = null;
+            cacherResultats();
         }
     }
     codeInput.addEventListener('input', majDesignation);
-    codeInput.addEventListener('blur', majDesignation);
+    // ne pas fermer la liste au blur trop tôt (laisser le clic sur un résultat)
+    codeInput.addEventListener('blur', () => {
+        setTimeout(() => {
+            if (!searchResults.contains(document.activeElement)) {
+                /* garder la liste visible jusqu'à sélection ou nouveau texte */
+            }
+        }, 200);
+    });
     codeInput.addEventListener('keydown', e => {
         if (e.key === 'Enter') { e.preventDefault(); if (dernierProduit) ajouterBase(); }
     });
@@ -529,6 +618,7 @@
         codeInput.classList.remove('valid', 'invalid');
         addBtn.disabled = true;
         dernierProduit = null;
+        cacherResultats();
         codeInput.focus();
         showStatus('Article ajouté');
     }
