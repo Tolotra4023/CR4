@@ -122,8 +122,9 @@ export default async function handler(req, res) {
             const folderUp = folder.toUpperCase();
             const path = getPrixPath(folderUp);
             const incoming = Array.isArray(rows) ? rows : [];
-            if (!incoming.length) {
-                return res.status(400).json({ error: 'Aucune ligne à enregistrer.' });
+            // rows: [] = réinitialiser (fichier vide)
+            if (!Array.isArray(rows)) {
+                return res.status(400).json({ error: 'Paramètre rows manquant (tableau).' });
             }
 
             let existing = [];
