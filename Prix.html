@@ -267,8 +267,8 @@
         <div class="card">
             <div class="field-group">
                 <label>Code-barres / Code article</label>
-                <input type="text" id="codeInput" placeholder="Scanner ou taper (double-clic = scanner)" autocomplete="off">
-                <div class="info-scan">💡 Double-clic pour ouvrir le scanner</div>
+                <input type="text" id="codeInput" placeholder="Code-barres, code article ou désignation" autocomplete="off">
+                <div class="info-scan">💡 Code-barres, code article ou désignation · double-clic = scanner</div>
             </div>
             <div class="designation-box" id="designationBox">Désignation…</div>
             <div class="btn-row">
@@ -420,9 +420,37 @@
         session = [];
     });
 
+    function trouverTous(query) {
+        const q = (query || '').trim();
+        if (!q) return [];
+        const n = normaliser(q);
+        const qLower = q.toLowerCase();
+        const out = [];
+        const seen = new Set();
+        // 1) match exact code-barres ou code article
+        produitsDB.forEach(p => {
+            if (normaliser(p.codeBarre) === n || normaliser(p.codeArticle) === n) {
+                const k = normaliser(p.codeArticle || p.codeBarre);
+                if (k && !seen.has(k)) { seen.add(k); out.push(p); }
+            }
+        });
+        if (out.length) return out;
+        // 2) recherche dans la désignation (contient)
+        if (qLower.length >= 2) {
+            produitsDB.forEach(p => {
+                const des = (p.designation || '').toLowerCase();
+                if (des.includes(qLower)) {
+                    const k = normaliser(p.codeArticle || p.codeBarre);
+                    if (k && !seen.has(k)) { seen.add(k); out.push(p); }
+                }
+            });
+        }
+        return out;
+    }
+
     function trouver(code) {
-        const n = normaliser(code);
-        return produitsDB.find(p => normaliser(p.codeBarre) === n || normaliser(p.codeArticle) === n) || null;
+        const list = trouverTous(code);
+        return list.length ? list[0] : null;
     }
 
     function majDesignation() {
@@ -434,15 +462,23 @@
             dernierProduit = null;
             return;
         }
-        const p = trouver(code);
-        if (p) {
+        const list = trouverTous(code);
+        if (list.length === 1) {
+            const p = list[0];
             designationBox.textContent = p.designation || '—';
             codeInput.classList.add('valid');
             codeInput.classList.remove('invalid');
             addBtn.disabled = false;
             dernierProduit = p;
+        } else if (list.length > 1) {
+            const p = list[0];
+            designationBox.textContent = p.designation + '  ·  ' + list.length + ' résultats (1er sélectionné)';
+            codeInput.classList.add('valid');
+            codeInput.classList.remove('invalid');
+            addBtn.disabled = false;
+            dernierProduit = p;
         } else {
-            designationBox.textContent = '⚠️ Produit non trouvé dans la base';
+            designationBox.textContent = '⚠️ Produit non trouvé (code-barres, code article ou désignation)';
             codeInput.classList.add('invalid');
             codeInput.classList.remove('valid');
             addBtn.disabled = true;
