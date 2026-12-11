@@ -84,7 +84,9 @@ body.fullscreen-mode .grid-wrap {
   <button type="button" class="folder-btn" data-folder="KIBO4">KIBO4</button>
   <button type="button" class="folder-btn" data-folder="KIBO2">KIBO2</button>
   <input type="search" id="searchInput" placeholder="Rechercher code ou désignation…" style="flex:1;min-width:140px;max-width:260px;padding:0.45rem 0.7rem;border-radius:10px;border:1.5px solid rgba(244,180,0,0.35);background:rgba(255,255,255,0.08);color:var(--ink);font-size:0.82rem;">
-  <button type="button" class="action-btn download" id="downloadBtn" disabled>⬇️ Télécharger</button>
+  <button type="button" class="action-btn download" id="downloadBtn" disabled>⬇️ Excel</button>
+  <button type="button" class="action-btn download" id="exportTxtBtn" disabled title="Exporter les codes article en .txt">⬇️ TXT</button>
+  <button type="button" class="action-btn" id="resetBtn" disabled style="border-color:#ef4444;color:#fca5a5;">🗑️ Réinitialiser</button>
   <button type="button" class="action-btn fullscreen" id="fullscreenBtn">⛶ Plein écran</button>
   <button type="button" class="action-btn save" id="saveBtn" disabled>💾 Enregistrer</button>
 </div>
@@ -231,12 +233,16 @@ body.fullscreen-mode .grid-wrap {
       dirty = false;
       saveBtn.disabled = true;
       downloadBtn.disabled = false;
+      document.getElementById('exportTxtBtn').disabled = false;
+      document.getElementById('resetBtn').disabled = false;
       const n = (data.rows || []).length;
       info.textContent = folder + '/prix.xlsx — ' + n + ' ligne(s)' + (data.empty ? ' (fichier vide ou nouveau)' : '');
       showStatus('Chargé');
     } catch (e) {
       info.textContent = 'Erreur : ' + (e.message || e);
       initHot([['', '']]);
+      document.getElementById('exportTxtBtn').disabled = true;
+      document.getElementById('resetBtn').disabled = true;
       showStatus('Erreur chargement');
     } finally {
       loading = false;
@@ -291,17 +297,105 @@ body.fullscreen-mode .grid-wrap {
     }
   });
 
-  downloadBtn.addEventListener('click', () => {
+  function syncFullDataFromGrid() {
     if (!hot) return;
     if (!(document.getElementById('searchInput').value || '').trim()) {
       fullData = hot.getData().map(r => [r[0], r[1]]);
     }
+  }
+
+  function codesFromFullData() {
+    syncFullDataFromGrid();
+    const codes = [];
+    const seen = new Set();
+    fullData.forEach(r => {
+      const c = String(r[0] != null ? r[0] : '').trim();
+      if (!c) return;
+      const k = c.toLowerCase();
+      if (seen.has(k)) return;
+      seen.add(k);
+      codes.push(c);
+    });
+    return codes;
+  }
+
+  downloadBtn.addEventListener('click', () => {
+    if (!hot) return;
+    syncFullDataFromGrid();
     const data = fullData.filter(r => String(r[0] || '').trim() || String(r[1] || '').trim());
     const aoa = [COLS].concat(data.map(r => [r[0], r[1]]));
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Prix');
     XLSX.writeFile(wb, (folder || 'prix') + '-prix.xlsx');
+  });
+
+  document.getElementById('exportTxtBtn').addEventListener('click', () => {
+    if (!folder || !hot) return;
+    const codes = codesFromFullData();
+    if (!codes.length) {
+      alert('Aucun code article à exporter.');
+      return;
+    }
+    // Format: "code1","code2","code3"
+    const txt = codes.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',');
+    const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = folder + '-prix-codes.txt';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    showStatus('TXT exporté (' + codes.length + ' codes)');
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', async () => {
+    if (!folder) return;
+    const ok = confirm(
+      'Réinitialiser ' + folder + '/prix.xlsx ?\n\n' +
+      'Toutes les lignes seront effacées.\nCette action enregistrera un fichier vide sur GitHub.'
+    );
+    if (!ok) return;
+    const searchInput = document.getElementById('searchInput');
+    if (searchInput) searchInput.value = '';
+    fullData = [['', '']];
+    if (hot) {
+      loading = true;
+      hot.loadData([['', '']]);
+      loading = false;
+    } else {
+      initHot([['', '']]);
+    }
+    try {
+      const resp = await fetch(API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder, rows: [] })
+      });
+      // API may reject empty rows — send placeholder then we need API to allow empty
+      // If reject, try with empty and handle
+      let data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        // retry: API requires rows — update API or force one empty clear via special action
+        const resp2 = await fetch(API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ folder, rows: [], action: 'reset' })
+        });
+        data = await resp2.json().catch(() => ({}));
+        if (!resp2.ok || !data.success) {
+          throw new Error(data.error || 'Impossible de réinitialiser (API)');
+        }
+      }
+      dirty = false;
+      saveBtn.disabled = true;
+      info.textContent = folder + '/prix.xlsx — réinitialisé (0 ligne)';
+      showStatus('Excel réinitialisé');
+    } catch (e) {
+      // local clear already done; mark dirty so user can save if API blocks empty
+      dirty = true;
+      saveBtn.disabled = false;
+      alert('Grille vidée localement. Enregistrement serveur : ' + (e.message || e));
+    }
   });
 
   fullscreenBtn.addEventListener('click', async () => {
