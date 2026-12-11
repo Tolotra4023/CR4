@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
-<title>BOTAKI - Voir Prix</title>
+<title>BOTAKI - Excel Prix</title>
 <style>
   :root {
     --navy-deep: #0b1c3f; --gold: #f4b400; --gold-light: #ffd666;
@@ -32,11 +32,14 @@
   }
   .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
   .btn {
-    border: none; border-radius: 12px; padding: 0.65rem 1rem; font-weight: 700; cursor: pointer;
+    border: none; border-radius: 12px; padding: 0.65rem 0.9rem; font-weight: 700; cursor: pointer;
+    font-size: 0.82rem;
   }
   .btn-gold { background: var(--gold); color: var(--navy-deep); }
   .btn-out { background: transparent; border: 1px solid rgba(255,255,255,0.25); color: var(--ink); }
-  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-blue { background: #3b82f6; color: #fff; border: none; }
+  .btn-red { background: transparent; border: 1px solid #ef4444; color: #fca5a5; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
   table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
   th, td { padding: 0.5rem 0.45rem; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.08); }
   th { color: var(--gold-light); font-size: 0.75rem; }
@@ -44,13 +47,23 @@
   .err { color: #fca5a5; }
   a.back { color: var(--gold-light); text-decoration: none; font-size: 0.85rem; }
   .count { font-size: 0.8rem; color: var(--ink-muted); margin-bottom: 0.5rem; }
+  .search {
+    width: 100%; margin-bottom: 0.6rem; padding: 0.55rem 0.7rem; border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.15); background: rgba(0,0,0,0.2); color: var(--ink);
+  }
+  .status {
+    position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+    background: rgba(15,23,42,0.95); padding: 0.45rem 1rem; border-radius: 20px;
+    font-size: 0.8rem; opacity: 0; transition: opacity 0.2s; pointer-events: none; z-index: 20;
+  }
+  .status.show { opacity: 1; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <p><a class="back" href="index.html">← Accueil</a></p>
   <h1>Fichier Prix</h1>
-  <p class="sub">Visualiser <code>prix.xlsx</code> (KIBO4 ou KIBO2)</p>
+  <p class="sub">Excel <code>prix.xlsx</code> — KIBO4 / KIBO2</p>
 
   <div class="card">
     <div class="choice-grid">
@@ -59,12 +72,16 @@
     </div>
     <div class="actions">
       <button type="button" class="btn btn-gold" id="btnLoad" disabled>📂 Afficher</button>
-      <button type="button" class="btn btn-out" id="btnDl" disabled>⬇️ Télécharger</button>
+      <button type="button" class="btn btn-blue" id="btnTxt" disabled>⬇️ TXT</button>
+      <button type="button" class="btn btn-out" id="btnCsv" disabled>⬇️ CSV</button>
+      <button type="button" class="btn btn-red" id="btnReset" disabled>🗑️ Réinitialiser</button>
       <a class="btn btn-out" href="Prix.html" style="text-decoration:none;display:inline-flex;align-items:center;">＋ Scanner</a>
+      <a class="btn btn-out" href="prix-edit.html" style="text-decoration:none;display:inline-flex;align-items:center;">▦ Excel grille</a>
     </div>
   </div>
 
   <div class="card">
+    <input type="search" class="search" id="searchInput" placeholder="Filtrer code article ou désignation…" disabled>
     <div class="count" id="count">Choisissez un dossier</div>
     <div style="overflow-x:auto;">
       <table>
@@ -78,6 +95,7 @@
     </div>
   </div>
 </div>
+<div class="status" id="status"></div>
 
 <script>
 (function () {
@@ -86,9 +104,30 @@
   let rows = [];
 
   const btnLoad = document.getElementById('btnLoad');
-  const btnDl = document.getElementById('btnDl');
+  const btnTxt = document.getElementById('btnTxt');
+  const btnCsv = document.getElementById('btnCsv');
+  const btnReset = document.getElementById('btnReset');
   const tbody = document.getElementById('tbody');
   const count = document.getElementById('count');
+  const searchInput = document.getElementById('searchInput');
+  const statusEl = document.getElementById('status');
+
+  function showStatus(msg) {
+    statusEl.textContent = msg;
+    statusEl.classList.add('show');
+    setTimeout(() => statusEl.classList.remove('show'), 2200);
+  }
+  function esc(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    })[c]);
+  }
+  function setActionsEnabled(on) {
+    btnTxt.disabled = !on;
+    btnCsv.disabled = !on;
+    btnReset.disabled = !on;
+    searchInput.disabled = !on;
+  }
 
   document.querySelectorAll('[data-folder]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -96,27 +135,39 @@
       btn.classList.add('selected');
       folder = btn.dataset.folder;
       btnLoad.disabled = false;
-      btnDl.disabled = true;
+      setActionsEnabled(false);
       rows = [];
+      searchInput.value = '';
       count.textContent = folder + ' — cliquez Afficher';
       tbody.innerHTML = '<tr><td colspan="2" class="msg">—</td></tr>';
     });
   });
 
-  function esc(s) {
-    return String(s || '').replace(/[&<>"']/g, c => ({
-      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
-    })[c]);
+  function filteredRows() {
+    const q = (searchInput.value || '').trim().toLowerCase();
+    if (!q) return rows;
+    const nq = q.replace(/[\s.\-]/g, '');
+    return rows.filter(r => {
+      const c = String(r.codeArticle || '').toLowerCase();
+      const d = String(r.designation || '').toLowerCase();
+      return c.includes(q) || d.includes(q) || c.replace(/[\s.\-]/g, '').includes(nq);
+    });
   }
 
   function render() {
+    const list = filteredRows();
     if (!rows.length) {
       tbody.innerHTML = '<tr><td colspan="2" class="msg">Aucune ligne dans ' + esc(folder) + '/prix.xlsx</td></tr>';
       count.textContent = folder + '/prix.xlsx — 0 article';
       return;
     }
-    count.textContent = folder + '/prix.xlsx — ' + rows.length + ' article(s)';
-    tbody.innerHTML = rows.map(r =>
+    count.textContent = folder + '/prix.xlsx — ' + rows.length + ' article(s)' +
+      (list.length !== rows.length ? ' (filtre : ' + list.length + ')' : '');
+    if (!list.length) {
+      tbody.innerHTML = '<tr><td colspan="2" class="msg">Aucun résultat pour ce filtre</td></tr>';
+      return;
+    }
+    tbody.innerHTML = list.map(r =>
       '<tr><td>' + esc(r.codeArticle) + '</td><td>' + esc(r.designation) + '</td></tr>'
     ).join('');
   }
@@ -130,42 +181,79 @@
       const data = await resp.json();
       if (!resp.ok || !data.success) throw new Error(data.error || 'Erreur');
       rows = data.rows || [];
-      btnDl.disabled = rows.length === 0 && data.empty;
-      // allow download even if empty file might not exist - enable if we got success
-      btnDl.disabled = false;
+      setActionsEnabled(true);
       render();
+      showStatus('Chargé');
     } catch (e) {
       tbody.innerHTML = '<tr><td colspan="2" class="msg err">' + esc(e.message || e) + '</td></tr>';
       count.textContent = 'Erreur';
-      btnDl.disabled = true;
+      setActionsEnabled(false);
     } finally {
       btnLoad.disabled = false;
     }
   });
 
-  btnDl.addEventListener('click', async () => {
+  searchInput.addEventListener('input', render);
+
+  btnTxt.addEventListener('click', () => {
+    if (!rows.length) { alert('Aucun code à exporter.'); return; }
+    const codes = [];
+    const seen = new Set();
+    rows.forEach(r => {
+      const c = String(r.codeArticle || '').trim();
+      if (!c) return;
+      const k = c.toLowerCase();
+      if (seen.has(k)) return;
+      seen.add(k);
+      codes.push(c);
+    });
+    const txt = codes.map(c => '"' + c.replace(/"/g, '""') + '"').join(',');
+    const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = folder + '-prix-codes.txt';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    showStatus('TXT : ' + codes.length + ' codes');
+  });
+
+  btnCsv.addEventListener('click', () => {
+    if (!rows.length) { alert('Aucune donnée.'); return; }
+    const lines = ['Code Article;Désignation'];
+    rows.forEach(r => {
+      lines.push(
+        String(r.codeArticle || '').replace(/;/g, ',') + ';' +
+        String(r.designation || '').replace(/;/g, ',')
+      );
+    });
+    const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = folder + '-prix.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  btnReset.addEventListener('click', async () => {
     if (!folder) return;
+    if (!confirm('Réinitialiser ' + folder + '/prix.xlsx ?\n\nToutes les lignes seront effacées sur GitHub.')) return;
+    btnReset.disabled = true;
     try {
-      // Re-fetch to build client-side xlsx via SheetJS if available, else open raw github not possible easily
-      // Use CSV download as fallback without extra lib
-      if (!rows.length) {
-        alert('Aucune donnée à télécharger. Affichez d\'abord le fichier.');
-        return;
-      }
-      const lines = ['Code Article;Désignation'];
-      rows.forEach(r => {
-        const c = String(r.codeArticle || '').replace(/;/g, ',');
-        const d = String(r.designation || '').replace(/;/g, ',');
-        lines.push(c + ';' + d);
+      const resp = await fetch(API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder, rows: [] })
       });
-      const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = folder + '-prix.csv';
-      a.click();
-      URL.revokeObjectURL(a.href);
+      const data = await resp.json();
+      if (!resp.ok || !data.success) throw new Error(data.error || 'Erreur serveur');
+      rows = [];
+      searchInput.value = '';
+      render();
+      showStatus('Excel réinitialisé');
     } catch (e) {
-      alert('Téléchargement impossible : ' + (e.message || e));
+      alert('Échec réinitialisation : ' + (e.message || e));
+    } finally {
+      btnReset.disabled = false;
     }
   });
 })();
