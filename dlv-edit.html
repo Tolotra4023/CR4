@@ -362,8 +362,8 @@
 <script>
 (function () {
     const API = '/api/dlv-prix';
-    const COLS = ['Code Article', 'Désignation', 'Dlv', 'Quantité', 'Prix Normal', 'Prix promo'];
-    const COL_COUNT = 6;
+    const COLS = ['Code Article', 'Désignation', 'Dlv', 'Quantité', 'Prix Normal', 'Prix promo', 'Remarque'];
+    const COL_COUNT = 7;
 
     const COLORS = [
         { name: 'Rouge',   hex: '#fecaca' },
@@ -685,14 +685,15 @@
                     r.dlv || '',
                     r.quantite || '',
                     r.prixNormale || '',
-                    r.prixPromo || ''
+                    r.prixPromo || '',
+                    r.remarque || ''
                 ]);
             });
             const ws = XLSX.utils.aoa_to_sheet(aoa);
             // Merge first row across columns
             ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: COL_COUNT - 1 } }];
             ws['!cols'] = [
-                { wch: 14 }, { wch: 40 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 12 }
+                { wch: 14 }, { wch: 40 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 12 }, { wch: 24 }
             ];
             XLSX.utils.book_append_sheet(wb, ws, sheetName);
         }
@@ -872,7 +873,8 @@
             r.dlv || '',
             r.quantite || '',
             r.prixNormale || '',
-            r.prixPromo || ''
+            r.prixPromo || '',
+            r.remarque || ''
         ]);
     }
 
@@ -892,6 +894,7 @@
                 quantite: String(row[3] || '').trim(),
                 prixNormale: String(row[4] || '').trim(),
                 prixPromo: String(row[5] || '').trim(),
+                remarque: String(row[6] || '').trim(),
                 _cellColors: colors
             });
         });
