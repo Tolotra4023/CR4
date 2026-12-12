@@ -12,9 +12,10 @@ const HEADERS = [
     'Dlv',
     'Quantité',
     'Prix Normal',
-    'Prix promo'
+    'Prix promo',
+    'Remarque'
 ];
-const COL_COUNT = 6;
+const COL_COUNT = 7;
 
 function parseDlvTs(str) {
     if (!str) return 0;
@@ -31,6 +32,7 @@ function getFilePath(folder) {
 function getHistPath(folder) {
     return `${folder}/historique-promo.xlsx`;
 }
+
 
 const HIST_HEADERS = ['Code Article', 'Désignation', 'Date', 'Quantité', 'Prix promo', 'Dlv'];
 
@@ -328,6 +330,7 @@ async function parseWorkbook(buffer) {
             let colQte = findCol('quantite', 'qte', 'qty');
             let colPrixN = findCol('prix normal', 'prix normale', 'prix');
             let colPrixP = findCol('prix promo', 'promo');
+            let colRemarque = findCol('remarque', 'note', 'commentaire');
             // Ancien format : Code Barre, Code article, Désignation, Prix Normale, Prix promo, Quantité, Dlv
             if (colArticle < 0 && headers[0] && headers[0].includes('code barre')) {
                 colArticle = 2; colDesign = 3; colPrixN = 4; colPrixP = 5; colQte = 6; colDlv = 7;
@@ -338,8 +341,9 @@ async function parseWorkbook(buffer) {
             if (colQte < 0) colQte = 4;
             if (colPrixN < 0) colPrixN = 5;
             if (colPrixP < 0) colPrixP = 6;
+            if (colRemarque < 0) colRemarque = 7;
 
-            const maxCol = Math.max(colArticle, colDesign, colDlv, colQte, colPrixN, colPrixP, 6);
+            const maxCol = Math.max(colArticle, colDesign, colDlv, colQte, colPrixN, colPrixP, colRemarque, 7);
 
             // Data starts at row 3 (row 2 = headers)
             ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
@@ -365,11 +369,12 @@ async function parseWorkbook(buffer) {
                 const quantite = read(colQte);
                 const prixNormale = read(colPrixN);
                 const prixPromo = read(colPrixP);
-                if (![codeArticle, designation, dlv, quantite, prixNormale, prixPromo].some(v => v && v.trim())) return;
+                const remarque = colRemarque > 0 ? read(colRemarque) : '';
+                if (![codeArticle, designation, dlv, quantite, prixNormale, prixPromo, remarque].some(v => v && v.trim())) return;
 
                 const colors = [];
                 // Couleurs dans l'ordre des nouvelles colonnes
-                const colorCols = [colArticle, colDesign, colDlv, colQte, colPrixN, colPrixP];
+                const colorCols = [colArticle, colDesign, colDlv, colQte, colPrixN, colPrixP, colRemarque];
                 for (const c of colorCols) {
                     let hex = '';
                     try {
@@ -389,6 +394,7 @@ async function parseWorkbook(buffer) {
                     quantite: quantite || '',
                     prixNormale: prixNormale || '',
                     prixPromo: prixPromo || '',
+                    remarque: remarque || '',
                     _cellColors: colors
                 });
             });
@@ -457,7 +463,8 @@ async function buildWorkbook(data) {
                 normalizeDlv(r.dlv) || '',
                 r.quantite || '',
                 r.prixNormale || '',
-                r.prixPromo || ''
+                r.prixPromo || '',
+                r.remarque || ''
             ];
             const colors = Array.isArray(r._cellColors) ? r._cellColors : [];
             values.forEach((v, c) => {
